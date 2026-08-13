@@ -6,6 +6,17 @@
 import querymorph from './index.js';
 
 export const {
+  find,
+  findOne,
+  count,
+  insertMany,
+  insertOne,
+  updateMany,
+  updateOne,
+  deleteMany,
+  deleteOne,
+  upsert,
+  aggregate,
   toSql,
   toMongo,
   createAggregateQuery,

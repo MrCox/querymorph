@@ -1,3 +1,4 @@
+const driver = require('./driver.js');
 const { createFindQuery } = require('./find.js');
 const { createDeleteQuery } = require('./delete-query.js');
 const { createUpdateQuery } = require('./update-query.js');
@@ -33,6 +34,9 @@ function toSql(request, opts = {}) {
 }
 
 module.exports = {
+  // mongo-driver-shaped API (filter/update as explicit arguments)
+  ...driver,
+  // request-shaped API (single params object, HTTP query-string friendly)
   toSql,
   toMongo: (...args) => require('./sql-to-mongo.js').toMongo(...args),
   createAggregateQuery: (...args) => require('./aggregate.js').createAggregateQuery(...args),

@@ -25,24 +25,23 @@ import { createFindQuery, toMongo } from '@myfyusa/querymorph';     // ESM named
 const qm = require('@myfyusa/querymorph');
 
 // ---- mongo → SQL ----------------------------------------------------------
-const { query, countQuery, limit, page } = qm.createFindQuery('applications', {
-  status: 'active',
-  amount: { $gte: 1000, $lt: 5000 },
-  $or: [ { dealerID: { $in: [ 1, 2, 3 ] } }, { 'meta.region': 'west' } ],
-  options: { projection: { id: 1, amount: 1 }, sort: { createdAt: -1 } },
-  limit: 25,
-  page: 2
-});
+const { sql, values } = qm.find('applications',
+  {
+    status: 'active',
+    amount: { $gte: 1000, $lt: 5000 },
+    $or: [ { dealerID: { $in: [ 1, 2, 3 ] } }, { 'meta.region': 'west' } ]
+  },
+  { projection: { id: 1, amount: 1 }, sort: { createdAt: -1 }, limit: 25, skip: 25 }
+);
 
-// query.sql:
+// sql:
 //   SELECT `id`, `amount` FROM `applications`
 //   WHERE `status` = ? AND `amount` >= ? AND `amount` < ?
 //     AND ((`dealerID` IN (?, ?, ?)) OR (`meta`->>'$.region' = ?))
 //   ORDER BY `createdAt` DESC LIMIT 25 OFFSET 25
-// query.values:  [ 'active', 1000, 5000, 1, 2, 3, 'west' ]
-// countQuery:    the same filter as SELECT COUNT(*) AS `count` (no paging/sort)
+// values:  [ 'active', 1000, 5000, 1, 2, 3, 'west' ]
 
-const [ rows ] = await pool.execute(query.sql, query.values);
+const [ rows ] = await pool.execute(sql, values);
 
 // ---- SQL → mongo ----------------------------------------------------------
 qm.toMongo("SELECT dealerID, SUM(amount) AS total FROM apps GROUP BY dealerID HAVING COUNT(*) > 5");
@@ -61,9 +60,31 @@ qm.toMongo('SELECT id, name FROM users WHERE age >= 21 ORDER BY name DESC LIMIT 
 //   projection: { id: 1, name: 1 }, sort: { name: -1 }, limit: 10, skip: 5 }
 ```
 
-## The request format
+## API
 
-Every mongo→SQL builder takes `(table, params, opts)`. `params` is a superset of a mongo filter:
+There are two mongo→SQL surfaces over the same compiler. The **driver-shaped API** mirrors the official MongoDB driver — filter, update document, and documents are explicit arguments, so a mongo user needs no new conventions. The **request-shaped API** takes a single params object in which everything-but-reserved-keys is the filter — built for forwarding HTTP query strings straight to the database (see [The request format](#the-request-format)).
+
+### Driver-shaped (start here)
+
+| Function | SQL | Notes |
+| --- | --- | --- |
+| `find(table, filter, options, opts)` | `SELECT` | `options`: `{ projection, sort, limit, skip, page }` |
+| `findOne(table, filter, options, opts)` | `SELECT … LIMIT 1` | overrides any caller limit/skip |
+| `count(table, filter, opts)` | `SELECT COUNT(*) AS count` | — |
+| `insertMany(table, documents, opts)` | `INSERT` (bulk) | heterogeneous rows insert `DEFAULT` for missing columns |
+| `insertOne(table, document, opts)` | `INSERT` | — |
+| `updateMany(table, filter, update, opts)` | `UPDATE` | `update` is a mongo update doc (`$set`/`$inc`/…); a plain object means full `$set`; empty filter refused unless `opts.allowAll` |
+| `updateOne(table, filter, update, opts)` | `UPDATE … LIMIT 1` | first matched row, like the driver |
+| `deleteMany(table, filter, opts)` | `DELETE` | empty filter refused unless `opts.allowAll` |
+| `deleteOne(table, filter, opts)` | `DELETE … LIMIT 1` | — |
+| `upsert(table, documents, opts)` | `INSERT … ON DUPLICATE KEY UPDATE` | `opts.identity` names the column(s) meaning "same record" (falls back to `opts.schema.meta.primaryColumn`) |
+| `aggregate(table, pipeline, opts)` | `SELECT` | full pipeline compiler — see [Operator coverage](#operator-coverage) |
+
+All return a single `{ sql, values }`. Because the filter is its own argument, columns named `limit`, `sort`, `values`, etc. are just fields: `find('t', { limit: 5 })` → ``WHERE `limit` = ?``.
+
+### The request format
+
+Every request-shaped builder (`create*Query`, below) takes `(table, params, opts)`. `params` is a superset of a mongo filter:
 
 - the **filter** lives at the top level, or under `where`, or under `options.where` (that precedence, highest last... i.e. `options.where` wins, then `where`, then the top-level keys)
 - `limit`, `page`, `skip` may sit at the top level or inside `options` (top level wins); `page` is 1-based and computes `skip = limit × (page − 1)`
@@ -71,9 +92,7 @@ Every mongo→SQL builder takes `(table, params, opts)`. `params` is a superset 
 
 `opts` is `{ dialect = 'mysql', schema, schemas, allowAll }`. The optional `schema` — `{ meta: { primaryColumn }, columns: { <col>: { type } } }` — enables unknown-column rejection, dotted-path-on-non-JSON-column rejection, exclusion projections, deterministic pagination sort (primary key appended after the user sort), `$unwind`, and upsert identity inference. Everything works without it.
 
-## API
-
-### mongo → SQL
+### Request-shaped (the HTTP adapter)
 
 | Function | Returns | Notes |
 | --- | --- | --- |

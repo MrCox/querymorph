@@ -175,6 +175,17 @@ function checkRoundTrip(name, originalParams) {
 // ============================================================
 
 const BUILDERS = {
+  'driver.find': (testCase) => qc.find(testCase.table, clone(testCase.filter), clone(testCase.options), testCase.opts),
+  'driver.findOne': (testCase) => qc.findOne(testCase.table, clone(testCase.filter), clone(testCase.options), testCase.opts),
+  'driver.count': (testCase) => qc.count(testCase.table, clone(testCase.filter), testCase.opts),
+  'driver.insertMany': (testCase) => qc.insertMany(testCase.table, clone(testCase.documents), testCase.opts),
+  'driver.insertOne': (testCase) => qc.insertOne(testCase.table, clone(testCase.document), testCase.opts),
+  'driver.updateMany': (testCase) => qc.updateMany(testCase.table, clone(testCase.filter), clone(testCase.update), testCase.opts),
+  'driver.updateOne': (testCase) => qc.updateOne(testCase.table, clone(testCase.filter), clone(testCase.update), testCase.opts),
+  'driver.deleteMany': (testCase) => qc.deleteMany(testCase.table, clone(testCase.filter), testCase.opts),
+  'driver.deleteOne': (testCase) => qc.deleteOne(testCase.table, clone(testCase.filter), testCase.opts),
+  'driver.upsert': (testCase) => qc.upsert(testCase.table, clone(testCase.documents), testCase.opts),
+  'driver.aggregate': (testCase) => qc.aggregate(testCase.table, clone(testCase.pipeline), testCase.opts),
   find: (testCase, params) => qc.createFindQuery(testCase.table, params, testCase.opts),
   delete: (testCase, params) => qc.createDeleteQuery(testCase.table, params, testCase.opts),
   update: (testCase, params) => qc.createUpdateQuery(testCase.table, params, testCase.opts),
@@ -258,7 +269,7 @@ function runNonMutation(testCase) {
 
 const CORPUS_FILES = [
   'filters-basic', 'filters-logical', 'filters-json-paths', 'options',
-  'writes', 'aggregation', 'sql-to-mongo', 'errors'
+  'writes', 'aggregation', 'sql-to-mongo', 'errors', 'driver'
 ]
 
 for (const file of CORPUS_FILES) {
