@@ -1,0 +1,19 @@
+#!/bin/sh
+
+#
+# pre-push hook: keep README.md in sync with base.README.md.
+#
+# Enable in a clone (once):
+#   git config core.hooksPath hooks
+#
+# POSIX sh so it runs on stock /bin/sh. It ignores the ref list git feeds
+# on stdin -- it only regenerates the derived README.
+#
+
+if ! command -v node >/dev/null 2>&1; then
+  echo "pre-push: node not found; skipping README regeneration." >&2
+  exit 0
+fi
+
+SCRIPT_DIR=$( CDPATH= cd -- "$( dirname -- "$0" )" && pwd )
+exec node "$SCRIPT_DIR/add-navigation-to-readme.js"

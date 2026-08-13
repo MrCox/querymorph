@@ -1,0 +1,52 @@
+{
+  "name": "@myfyusa/querymorph",
+  "version": "1.0.0",
+  "description": "Bidirectional MongoDB-query ↔ SQL converter: compile mongo-style JSON queries (filters, updates, aggregation pipelines) into parameterized MySQL, and parse SQL back into mongo queries.",
+  "main": "index.js",
+  "exports": {
+    ".": {
+      "import": "./index.mjs",
+      "require": "./index.js",
+      "default": "./index.js"
+    }
+  },
+  "scripts": {
+    "test": "node test/test.js",
+    "test:live": "node test/test-live.js"
+  },
+  "keywords": [
+    "mongodb",
+    "mongo",
+    "mql",
+    "mysql",
+    "sql",
+    "query",
+    "converter",
+    "translator",
+    "query-builder",
+    "aggregation",
+    "pipeline",
+    "sql-to-mongo",
+    "mongo-to-sql",
+    "parameterized"
+  ],
+  "author": "Daniel Cox",
+  "license": "MIT",
+  "engines": {
+    "node": ">=16"
+  },
+  "dependencies": {
+    "node-sql-parser": "^5.4.0"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/MrCox/querymorph.git"
+  },
+  "bugs": {
+    "url": "https://github.com/MrCox/querymorph/issues"
+  },
+  "homepage": "https://github.com/MrCox/querymorph#readme",
+  "publishConfig": {
+    "access": "public"
+  }
+}
