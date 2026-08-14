@@ -1,6 +1,6 @@
 # querymorph
 
-Bidirectional **MongoDB-query ↔ SQL** converter for Node.js. Published under the `@myfyusa` scope ([MyFy USA](https://myfyusa.com)); MIT licensed and free for anyone to use.
+Bidirectional **MongoDB-query ↔ SQL** converter for Node.js. Published under the `@myfy` scope ([MyFy USA](https://myfyusa.com)); MIT licensed and free for anyone to use.
 
 - **mongo → SQL**: compile mongo-style JSON queries — filters, update documents, and aggregation pipelines — into **parameterized** MySQL (`{ sql, values }` with `?` placeholders, ready for [mysql2](https://www.npmjs.com/package/mysql2)'s `execute()`). Client-supplied values never enter the SQL text.
 - **SQL → mongo**: parse a SQL string (via [node-sql-parser](https://www.npmjs.com/package/node-sql-parser)) and get back a mongo query description — a plain `find` spec, or an aggregation pipeline when the SQL demands one (GROUP BY, JOIN, DISTINCT, expression selects).
@@ -8,21 +8,21 @@ Bidirectional **MongoDB-query ↔ SQL** converter for Node.js. Published under t
 Built so a service can accept the *same* mongo-style request format against both MongoDB and MySQL backends and share all of its endpoint logic. Dotted field paths map to MySQL JSON access (`'meta.address.city'` → `` `meta`->>'$.address.city' ``), so document-shaped data in JSON columns stays queryable.
 
 ```
-npm install @myfyusa/querymorph
+npm install @myfy/querymorph
 ```
 
 Ships both module formats — CommonJS and ESM:
 
 ```javascript
-const qm = require('@myfyusa/querymorph');                          // CommonJS
-import qm from '@myfyusa/querymorph';                               // ESM default
-import { createFindQuery, toMongo } from '@myfyusa/querymorph';     // ESM named
+const qm = require('@myfy/querymorph');                          // CommonJS
+import qm from '@myfy/querymorph';                               // ESM default
+import { createFindQuery, toMongo } from '@myfy/querymorph';     // ESM named
 ```
 
 ## Quick start
 
 ```javascript
-const qm = require('@myfyusa/querymorph');
+const qm = require('@myfy/querymorph');
 
 // ---- mongo → SQL ----------------------------------------------------------
 const { sql, values } = qm.find('applications',
