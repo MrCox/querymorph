@@ -1,7 +1,7 @@
 const SqlWriter = require('./sql-writer.js');
 const { getDialect } = require('./dialects');
 const { getFilterParameters, getOptions } = require('./params.js');
-const { compileFilter } = require('./filter.js');
+const { compileFilter, isUnrestricted } = require('./filter.js');
 const { InvalidValueError } = require('./errors.js');
 
 /**
@@ -16,14 +16,14 @@ function createDeleteQuery(table, params = {}, opts = {}) {
 
   const writer = new SqlWriter(dialect, { schema: opts.schema });
   const where = compileFilter(writer, filter);
-  if (!where && !opts.allowAll) {
-    throw new InvalidValueError('filter', 'refusing to build a DELETE with no filter — pass { allowAll: true } to delete every row');
+  if ((!where || isUnrestricted(filter)) && !opts.allowAll) {
+    throw new InvalidValueError('filter', 'refusing to build a DELETE whose filter restricts nothing — pass { allowAll: true } to delete every row');
   }
 
   let sql = `DELETE FROM ${writer.ident(table)}`;
   if (where) sql += ` WHERE ${where}`;
   if (options.limit !== undefined) {
-    if (options.limit < 0) throw new InvalidValueError('limit', 'limit must be >= 0');
+    if (options.limit < 0 || !Number.isSafeInteger(options.limit)) throw new InvalidValueError('limit', 'limit must be a non-negative integer');
     sql += ` LIMIT ${options.limit}`;
   }
 

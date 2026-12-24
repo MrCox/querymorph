@@ -19,6 +19,7 @@
       </ul>
       <li><a href="#operator-coverage">Operator coverage</a></li>
       <li><a href="#semantics-worth-knowing">Semantics worth knowing</a></li>
+      <li><a href="#security">Security</a></li>
       <li><a href="#dialects">Dialects</a></li>
       <li><a href="#tests">Tests</a></li>
       <li><a href="#license">License</a></li>
@@ -139,7 +140,7 @@ All return a single `{ sql, values }`. Because the filter is its own argument, c
 
 Every request-shaped builder (`create*Query`, below) takes `(table, params, opts)`. `params` is a superset of a mongo filter:
 
-- the **filter** lives at the top level, or under `where`, or under `options.where` (that precedence, highest last... i.e. `options.where` wins, then `where`, then the top-level keys)
+- the **filter** lives at the top level, under `where`, and under `options.where` — whichever are present are **ANDed together**. None replaces another, so a constraint the server adds at the top level (`{ ...request, tenant_id }`) still holds when the caller sends `where`. (Through 1.1.0 `options.where` replaced `where`, which replaced the top-level keys.)
 - `limit`, `page`, `skip` may sit at the top level or inside `options` (top level wins); `page` is 1-based and computes `skip = limit × (page − 1)`
 - `options` also carries `projection`, `sort`, `columns`, update operators (`$set`, `$inc`, …), and `values` (for inserts)
 
@@ -154,8 +155,8 @@ Every request-shaped builder (`create*Query`, below) takes `(table, params, opts
 | --- | --- | --- |
 | `createFindQuery(table, params, opts)` | `{ query, countQuery, limit?, page? }` | SELECT plus a companion COUNT(*) with the same filter |
 | `createInsertQuery(table, params, opts)` | `{ sql, values }` | single or bulk; heterogeneous bulk rows insert `DEFAULT` for missing columns |
-| `createUpdateQuery(table, params, opts)` | `{ sql, values }` | update doc from `params.updates` / `options.updates` / `$`-keys on `options`; a plain body is treated as a full `$set`; refuses an unfiltered UPDATE unless `opts.allowAll` |
-| `createDeleteQuery(table, params, opts)` | `{ sql, values }` | refuses an unfiltered DELETE unless `opts.allowAll`; supports `LIMIT` |
+| `createUpdateQuery(table, params, opts)` | `{ sql, values }` | update doc from `params.updates` / `options.updates` / `$`-keys on `options`; a plain body is treated as a full `$set`; refuses an UPDATE whose filter restricts nothing unless `opts.allowAll` |
+| `createDeleteQuery(table, params, opts)` | `{ sql, values }` | refuses a DELETE whose filter restricts nothing unless `opts.allowAll`; supports `LIMIT` |
 | `createUpsertQuery(table, params, opts)` | `{ sql, values }` | `INSERT … ON DUPLICATE KEY UPDATE col = VALUES(col)` (Postgres: `ON CONFLICT … DO UPDATE`); identity columns from `params.columns` / `options.columns` / `schema.meta.primaryColumn` are never rewritten |
 | `createAggregateQuery(table, pipeline, opts)` | `{ sql, values }` | pipeline stages compile into a single SELECT where possible, wrapping into derived tables only when stage order demands it |
 | `toSql(request, opts)` | per type | router: `{ type: 'find'\|'insert'\|'update'\|'delete'\|'upsert'\|'aggregate', table, …params }` |
@@ -218,6 +219,25 @@ Everything outside the tables above throws a typed error **naming the operator o
 - **Compound `$group` `_id`** outputs columns named by the `_id` object's keys (SQL result sets are flat); the SQL→mongo direction reverses this faithfully.
 - **Upserts** use the legacy `VALUES(col)` form, which works on every MySQL version (the `AS alias` replacement requires 8.0.19+).
 - **Identifiers are validated, values are parameterized.** Field paths must match `[A-Za-z_$][A-Za-z0-9_$]*` per segment (digits allowed as array indexes); everything else is rejected with `InvalidPathError`. There is no string-escaping code path for values at all.
+
+<div align="right">(<a href="#querymorph">top</a>)</div>
+<h2></h2>
+
+## Security
+
+What the library guarantees, and what stays with the caller.
+
+- **Values never enter SQL text.** Every value is a placeholder; identifiers are validated or quoted. Output is always `{ sql, values }` for the driver's own parameter binding.
+- **UPDATE and DELETE refuse a filter that restricts nothing** unless `opts.allowAll`. That covers the empty filter and the structurally vacuous ones — `{ a: { $nin: [] } }`, `{ $and: [ {} ] }`, `{ a: { $comment: 'x' } }`, a `$expr` that reads no column. It is a structural check, not a proof: `{ a: { $regex: '' } }` or `{ $or: [ { a: null }, { a: { $ne: null } } ] }` still pass.
+- **Filter sources are ANDed** (see the request format), so a server-side constraint cannot be displaced by a caller's `where`.
+- **SQL → mongo refuses operator-shaped names.** A quoted identifier that starts with `$` (`` `$where` ``, `` `$expr` ``) is rejected, and so is a bound `?` value containing a `$`-key, so neither can turn into a mongo operator.
+
+Left to the caller:
+
+- **A filter is a program.** If a request body becomes a filter as-is, the caller can send operators where you expected a value — `{ password: { $ne: null } }` — exactly as with MongoDB. Check the shape of anything that should be a scalar.
+- **`toSql` trusts `type` and `table`.** Take them from your route, not from the request body, or anyone can choose `delete` on any table.
+- **Pass `opts.schema`** to restrict which columns can be filtered, projected and sorted. Without it any column name that is a valid identifier is accepted.
+- **`$regex` and deep filters are forwarded as written.** Bound their size and cost before they reach the database.
 
 <div align="right">(<a href="#querymorph">top</a>)</div>
 <h2></h2>

@@ -6,8 +6,8 @@ const dialects = {
 }
 
 function getDialect(name = 'mysql') {
-  if (typeof name === 'object') return name; // pre-resolved dialect object
-  const dialect = dialects[name];
+  if (name && typeof name === 'object') return name; // pre-resolved dialect object
+  const dialect = Object.prototype.hasOwnProperty.call(dialects, name) ? dialects[name] : undefined;
   if (!dialect) {
     throw new InvalidValueError('dialect', `unknown dialect "${name}" (available: ${Object.keys(dialects).join(', ')})`);
   }

@@ -89,10 +89,11 @@ function fieldWithAlias(writer, path) {
   return path.includes('.') ? `${sql} AS ${writer.ident(path)}` : sql;
 }
 
-const DIRECTIONS = {
-  1: 'ASC', '1': 'ASC', asc: 'ASC', ascending: 'ASC',
-  '-1': 'DESC', [-1]: 'DESC', desc: 'DESC', descending: 'DESC'
-}
+// null prototype: a direction of "constructor" must not find Object.prototype's
+const DIRECTIONS = Object.assign(Object.create(null), {
+  1: 'ASC', asc: 'ASC', ascending: 'ASC',
+  '-1': 'DESC', desc: 'DESC', descending: 'DESC'
+});
 
 /**
  * sort spec → ORDER BY body. When paginating, the primary column (from
@@ -109,7 +110,10 @@ function compileOrderBy(writer, options, schema) {
   }
 
   const parts = entries.map(([ path, direction ]) => {
-    const rendered = DIRECTIONS[typeof direction === 'string' ? direction.toLowerCase() : direction];
+    const rendered = typeof direction === 'string' ? DIRECTIONS[direction.toLowerCase()]
+      : typeof direction === 'number' ? DIRECTIONS[direction]
+      : undefined
+      ;
     if (!rendered) throw new InvalidValueError('sort', `invalid sort direction ${JSON.stringify(direction)} for "${path}"`);
     return `${writer.field(path)} ${rendered}`;
   });
@@ -137,6 +141,11 @@ function resolvePaging(options) {
 
   if (limit === undefined && skip === undefined) return {};
   // OFFSET without LIMIT isn't valid MySQL — use the documented "huge limit"
+  for (const [ name, value ] of [ [ 'limit', limit ], [ 'skip', skip ] ]) {
+    // past 2^53 a number prints as 1e+30, which is not a LIMIT
+    if (value !== undefined && !Number.isSafeInteger(value)) throw new InvalidValueError(name, `${name} is out of range`);
+  }
+
   const limitSql = limit === undefined ? '18446744073709551615' : String(limit);
   const clause = skip ? `LIMIT ${limitSql} OFFSET ${skip}` : `LIMIT ${limitSql}`;
   return { clause, limit, page, skip };

@@ -126,7 +126,7 @@ function buildPipeline(ast, state) {
       throw new UnsupportedSqlError('JOIN condition', 'only single-equality ON clauses are supported');
     }
 
-    const joinName = join.as || join.table;
+    const joinName = fieldName(join.as || join.table);
     const sides = [ join.on.left, join.on.right ];
     const foreign = sides.find(side => side.table === joinName);
     const local = sides.find(side => side !== foreign);
@@ -152,7 +152,7 @@ function buildPipeline(ast, state) {
     // plain expression select → $project
     const project = {};
     for (const column of ast.columns) {
-      const name = column.as || columnNameFor(column.expr, mainAlias);
+      const name = fieldName(column.as || columnNameFor(column.expr, mainAlias));
       project[name] = column.expr.type === 'column_ref' && !column.as
         ? 1
         : exprToMongo(column.expr, state, { mainAlias })
@@ -196,7 +196,8 @@ function groupStages(ast, state, { mainAlias, groupByColumns, aggregated, having
       throw new UnsupportedSqlError('SELECT column', `non-aggregated column "${columnNameFor(column.expr, mainAlias)}" with GROUP BY`);
     }
 
-    const name = column.as || columnNameFor(column.expr, mainAlias);
+    const name = fieldName(column.as || columnNameFor(column.expr, mainAlias));
+    if (name === '_id') throw new UnsupportedSqlError('alias "_id"', 'the group key owns _id');
     group[name] = accumulatorToMongo(column.expr, state, { mainAlias });
     project[name] = 1;
   }
@@ -250,7 +251,7 @@ function distinctStages(ast, { mainAlias }) {
 function aliasFor(columns, groupNode, fallback) {
   const match = columns.find(column =>
     column.expr.type === 'column_ref' && column.expr.column === groupNode.column && column.as);
-  return match?.as || fallback;
+  return fieldName(match?.as || fallback);
 }
 
 function sortAndPagingStages(ast, state) {
@@ -276,7 +277,7 @@ function convertInsert(ast, state) {
     const document = {};
     row.value.forEach((node, index) => {
       if (node.type === 'default') return; // DEFAULT → field omitted
-      document[ast.columns[index]] = literal(node, state);
+      document[fieldName(ast.columns[index])] = literal(node, state);
     });
     return document;
   });
@@ -290,6 +291,7 @@ function convertUpdate(ast, state) {
   const collection = ast.table[0].table;
   const update = {};
   for (const entry of ast.set) {
+    fieldName(entry.column);
     const value = entry.value;
     if (value.type === 'binary_expr' && [ '+', '-' ].includes(value.operator)
       && value.left.type === 'column_ref' && value.left.column === entry.column
@@ -515,15 +517,37 @@ function isJsonAccess(node) {
     ;
 }
 
+// A name from the SQL text is about to become a key in a mongo query. Quoted
+// identifiers can spell anything, and mongo reads a key that starts with `$`
+// as an operator — a column called `$where` would turn the WHERE clause into
+// server-side JavaScript, `$expr` into an arbitrary expression. Such names are
+// refused rather than translated; so is `__proto__`, which is not a key at all
+// when assigned to a plain object.
+function fieldName(name) {
+  if (typeof name !== 'string' || name === '') {
+    throw new UnsupportedSqlError('identifier', 'expected a plain column name');
+  }
+
+  for (const segment of name.split('.')) {
+    if (segment.startsWith('$')) {
+      throw new UnsupportedSqlError(`identifier "${name}"`, 'names starting with $ are mongo operators, not fields');
+    }
+
+    if (segment === '__proto__') throw new UnsupportedSqlError(`identifier "${name}"`, 'not usable as a field name');
+  }
+
+  return name;
+}
+
 function columnPath(node, mainAlias) {
   if (node.type === 'column_ref') {
-    if (node.table && node.table !== mainAlias) return `${node.table}.${node.column}`;
-    return node.column;
+    if (node.table && node.table !== mainAlias) return fieldName(`${node.table}.${node.column}`);
+    return fieldName(node.column);
   }
 
   if (isJsonAccess(node)) {
     const base = columnPath(node.left, mainAlias);
-    return joinJsonPath(base, node.right.value);
+    return fieldName(joinJsonPath(base, node.right.value));
   }
 
   throw new UnsupportedSqlError(`${node.type} where a column was expected`);
@@ -556,7 +580,7 @@ function literal(node, state) {
       if (node.value !== '?') throw new UnsupportedSqlError(`origin value ${node.value}`);
       if (!state.values) throw new InvalidValueError('values', 'SQL contains ? placeholders — pass opts.values to bind them');
       if (state.index >= state.values.length) throw new InvalidValueError('values', 'not enough values for the ? placeholders');
-      return state.values[state.index++];
+      return boundValue(state.values[state.index++]);
     case 'unary_expr':
       if (node.operator === '-') return -literal(node.expr, state);
       throw new UnsupportedSqlError(`unary ${node.operator}`);
@@ -567,6 +591,23 @@ function literal(node, state) {
     default:
       throw new UnsupportedSqlError(`${node.type} literal`);
   }
+}
+
+// A bound value lands where a mongo query expects a value. An object carrying
+// a $-key there is not a value but an operator ({ $ne: null } where a password
+// was expected), so values taken from a caller are refused if they hold one.
+function boundValue(value) {
+  if (hasOperatorKey(value)) {
+    throw new InvalidValueError('values', 'bound values cannot contain $-prefixed keys');
+  }
+
+  return value;
+}
+
+function hasOperatorKey(value) {
+  if (value === null || typeof value !== 'object' || value instanceof Date) return false;
+  if (Array.isArray(value)) return value.some(hasOperatorKey);
+  return Object.keys(value).some(key => key.startsWith('$') || hasOperatorKey(value[key]));
 }
 
 function functionName(node) {

@@ -14,7 +14,8 @@ function compileFilter(writer, filter, overrides) {
   return ctx.compileFilterObject(filter || {}, { root: true });
 }
 
-const LOGICAL = { $and: ' AND ', $or: ' OR ', $nor: ' OR ' }
+// null prototype: `key in LOGICAL` must not match a field named `constructor`
+const LOGICAL = Object.assign(Object.create(null), { $and: ' AND ', $or: ' OR ', $nor: ' OR ' });
 
 function makeContext(writer, { resolve, exists }) {
   const ctx = {
@@ -134,4 +135,77 @@ function isOperatorObject(path, value) {
   return keys.length > 0 && keys.some(key => key.startsWith('$'));
 }
 
-module.exports = { compileFilter }
+// ============================================================
+// reach: does a (valid) filter restrict anything?
+// ============================================================
+// The UPDATE/DELETE guards refuse a statement that would touch every row.
+// An empty WHERE is the obvious case, but `{ a: { $nin: [] } }`,
+// `{ $and: [ {} ] }` and `{ a: { $comment: 'x' } }` compile to `1 = 1` — a
+// WHERE clause that is present and restricts nothing. This classifies a
+// filter by structure alone:
+//   'all'   — provably matches every row
+//   'none'  — provably matches no row
+//   'const' — a row-independent $expr (true or false for every row at once)
+//   'some'  — depends on the row
+// It is not a theorem prover: `{ a: { $regex: '' } }` or
+// `{ $or: [ { a: null }, { a: { $ne: null } } ] }` still read as 'some'.
+function filterReach(filter) {
+  if (filter === null || typeof filter !== 'object' || Array.isArray(filter)) return 'all';
+  return allOf(Object.keys(filter).map(key => entryReach(key, filter[key])));
+}
+
+function entryReach(key, value) {
+  if (key === '$and') return allOf(value.map(filterReach));
+  if (key === '$or') return anyOf(value.map(filterReach));
+  if (key === '$nor') return invert(anyOf(value.map(filterReach)));
+  if (key === '$expr') return referencesField(value) ? 'some' : 'const';
+  if (value instanceof RegExp || !isOperatorObject(key, value)) return 'some';
+  return conditionReach(value);
+}
+
+function conditionReach(condition) {
+  return allOf(Object.keys(condition).map(operator => {
+    const value = condition[operator];
+    if (operator === '$comment' || operator === '$options') return 'all';
+    if (operator === '$nin') return value.length === 0 ? 'all' : 'some';
+    if (operator === '$in' || operator === '$all') return value.length === 0 ? 'none' : 'some';
+    if (operator === '$not' && value && typeof value === 'object' && !(value instanceof RegExp)) {
+      // (NOT (inner) OR field IS NULL): everything when inner matches nothing
+      return conditionReach(value) === 'none' ? 'all' : 'some';
+    }
+
+    return 'some';
+  }));
+}
+
+function allOf(reaches) {
+  if (reaches.includes('none')) return 'none';
+  if (reaches.includes('some')) return 'some';
+  return reaches.includes('const') ? 'const' : 'all';
+}
+
+function anyOf(reaches) {
+  if (reaches.includes('all')) return 'all';
+  if (reaches.includes('const')) return 'const';
+  return reaches.includes('some') ? 'some' : 'none';
+}
+
+function invert(reach) {
+  return reach === 'all' ? 'none' : reach === 'none' ? 'all' : reach;
+}
+
+// any "$field" string outside a $literal
+function referencesField(expr) {
+  if (typeof expr === 'string') return expr.startsWith('$');
+  if (expr === null || typeof expr !== 'object' || expr instanceof Date) return false;
+  if (Array.isArray(expr)) return expr.some(referencesField);
+  return Object.keys(expr).some(key => key !== '$literal' && referencesField(expr[key]));
+}
+
+// true when the filter would let an UPDATE/DELETE touch every row
+function isUnrestricted(filter) {
+  const reach = filterReach(filter || {});
+  return reach === 'all' || reach === 'const';
+}
+
+module.exports = { compileFilter, filterReach, isUnrestricted }

@@ -27,7 +27,7 @@ function toSql(request, opts = {}) {
     aggregate: (t, p, o) => require('./aggregate.js').createAggregateQuery(t, p.pipeline || p, o)
   }
 
-  const builder = builders[type];
+  const builder = Object.prototype.hasOwnProperty.call(builders, type) ? builders[type] : undefined;
   if (!builder) throw new errors.InvalidValueError('type', `unknown request type "${type}"`);
   if (!table) throw new errors.InvalidValueError('table', 'request.table is required');
   return builder(table, params, opts);

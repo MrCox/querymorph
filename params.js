@@ -2,21 +2,35 @@ const { InvalidValueError } = require('./errors.js');
 
 // Extraction of the request contract. The whole request object
 // is the mongo filter EXCEPT these reserved keys, which are hoisted into
-// options. Filter precedence: options.where → where → rest of params.
+// options. The filter is the top-level keys AND `where` AND `options.where`:
+// every source that is present constrains the query. (Through 1.1.0 a `where`
+// key silently replaced the top-level keys, so a constraint the server merged
+// into a request — a tenant id, say — vanished when the caller sent `where`.)
 // Everything here is NON-MUTATING — callers' request objects are never touched.
 
 const RESERVED_KEYS = [ 'options', 'where', 'limit', 'page', 'skip', 'sort', 'columns', 'values', 'updates' ];
 
 function getFilterParameters(params = {}) {
-  const filter = params.options?.where || params.where;
-  if (filter) return { ...filter };
-
   const rest = {};
   for (let key in params) {
     if (!RESERVED_KEYS.includes(key)) rest[key] = params[key];
   }
 
-  return rest;
+  const parts = [ rest, filterSource('where', params.where), filterSource('options.where', params.options?.where) ]
+    .filter(part => part && Object.keys(part).length > 0);
+
+  if (parts.length === 0) return {};
+  if (parts.length === 1) return { ...parts[0] };
+  return { $and: parts.map(part => ({ ...part })) };
+}
+
+function filterSource(name, value) {
+  if (value === undefined || value === null) return null;
+  if (typeof value !== 'object' || Array.isArray(value) || value instanceof Date || value instanceof RegExp) {
+    throw new InvalidValueError(name, `${name} must be a plain filter object`);
+  }
+
+  return value;
 }
 
 /**

@@ -1,7 +1,7 @@
 const SqlWriter = require('./sql-writer.js');
 const { getDialect } = require('./dialects');
 const { getFilterParameters, getOptions } = require('./params.js');
-const { compileFilter } = require('./filter.js');
+const { compileFilter, isUnrestricted } = require('./filter.js');
 const { compileUpdateSet } = require('./update.js');
 const { InvalidValueError } = require('./errors.js');
 
@@ -25,14 +25,14 @@ function createUpdateQuery(table, params = {}, opts = {}) {
   // SET binds before WHERE so placeholder order matches SQL reading order
   const set = compileUpdateSet(writer, update);
   const where = compileFilter(writer, filter);
-  if (!where && !opts.allowAll) {
-    throw new InvalidValueError('filter', 'refusing to build an UPDATE with no filter — pass { allowAll: true } to update every row');
+  if ((!where || isUnrestricted(filter)) && !opts.allowAll) {
+    throw new InvalidValueError('filter', 'refusing to build an UPDATE whose filter restricts nothing — pass { allowAll: true } to update every row');
   }
 
   let sql = `UPDATE ${writer.ident(table)} SET ${set}`;
   if (where) sql += ` WHERE ${where}`;
   if (options.limit !== undefined) {
-    if (options.limit < 0) throw new InvalidValueError('limit', 'limit must be >= 0');
+    if (options.limit < 0 || !Number.isSafeInteger(options.limit)) throw new InvalidValueError('limit', 'limit must be a non-negative integer');
     sql += ` LIMIT ${options.limit}`;
   }
 

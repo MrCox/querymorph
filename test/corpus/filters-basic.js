@@ -186,4 +186,10 @@ add('$comment ignored', { a: 1, b: { $gt: 2, $comment: 'why' } }, `${W}\`a\` = ?
 // empty filter → no WHERE at all
 add('empty filter', {}, S);
 
+// a column may be named like an Object.prototype member
+cases.push({
+  name: 'field named constructor', fn: 'find', table: 't', params: { constructor: 1, toString: 'x' },
+  expect: { sql: 'SELECT * FROM `t` WHERE `constructor` = ? AND `toString` = ?', values: [ 1, 'x' ] }
+});
+
 module.exports = cases;
