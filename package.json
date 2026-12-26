@@ -1,6 +1,6 @@
 {
   "name": "@myfy/querymorph",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "description": "Bidirectional MongoDB-query ↔ SQL converter: compile mongo-style JSON queries (filters, updates, aggregation pipelines) into parameterized MySQL, and parse SQL back into mongo queries.",
   "main": "index.js",
   "exports": {
