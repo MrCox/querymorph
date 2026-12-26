@@ -182,6 +182,38 @@ add('delete JSON path filter', 'delete', { 'meta.flag': true },
   "DELETE FROM `t` WHERE `meta`->>'$.flag' = ?", [ true ]);
 cases.push({ name: 'unfiltered delete rejected', fn: 'delete', table: 't', params: {}, error: 'INVALID_VALUE' });
 
+// the guard is about what the filter restricts, not whether WHERE is empty:
+// each of these compiles to a WHERE that is present and matches every row
+const UNRESTRICTED = {
+  'empty $nin': { a: { $nin: [] } },
+  '$and of empty filter': { $and: [ {} ] },
+  '$or with an empty branch': { $or: [ { a: 1 }, {} ] },
+  '$comment only': { a: { $comment: 'x' } },
+  '$nor of empty $in': { $nor: [ { a: { $in: [] } } ] },
+  '$not of empty $in': { a: { $not: { $in: [] } } },
+  'row-independent $expr': { $expr: { $eq: [ 1, 1 ] } },
+  '$expr over literals only': { $expr: { $eq: [ { $literal: '$a' }, { $literal: '$a' } ] } },
+  'nested': { $and: [ { $or: [ { a: { $nin: [] } }, { b: 2 } ] }, { c: { $comment: 'x' } } ] },
+  'empty where key': { where: {} }
+}
+for (const label in UNRESTRICTED) {
+  cases.push({ name: `delete refused: ${label}`, fn: 'delete', table: 't', params: UNRESTRICTED[label], error: 'INVALID_VALUE' });
+  cases.push({
+    name: `update refused: ${label}`, fn: 'update', table: 't',
+    params: { ...UNRESTRICTED[label], updates: { a: 1 } }, error: 'INVALID_VALUE'
+  });
+}
+
+add('delete: 1 = 1 allowed with allowAll', 'delete', { a: { $nin: [] } },
+  'DELETE FROM `t` WHERE 1 = 1', [], { opts: { allowAll: true } });
+add('delete: restricting filter beside a vacuous one', 'delete', { a: { $nin: [] }, id: 7 },
+  'DELETE FROM `t` WHERE 1 = 1 AND `id` = ?', [ 7 ]);
+add('delete: $expr on a column still allowed', 'delete', { $expr: { $gt: [ '$a', '$b' ] } },
+  'DELETE FROM `t` WHERE ((`a` > `b`))');
+add('delete: where beside top-level keys', 'delete', { tenant_id: 42, where: { id: 7 } },
+  'DELETE FROM `t` WHERE ((`tenant_id` = ?) AND (`id` = ?))', [ 42, 7 ]);
+cases.push({ name: 'delete limit out of range rejected', fn: 'delete', table: 't', params: { id: 1, limit: '9'.repeat(30) }, error: 'INVALID_VALUE' });
+
 // dialect seam
 cases.push({
   name: 'find postgres dialect', fn: 'find',

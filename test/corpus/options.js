@@ -90,11 +90,22 @@ add('primary already in sort → not duplicated', { limit: 10, options: { sort: 
 add('no pagination → no forced sort', { name: 'x' },
   'SELECT * FROM `t` WHERE `name` = ?', [ 'x' ], { opts: { schema: SCHEMA } });
 
-// filter extraction precedence (the request contract)
+// filter extraction (the request contract): top-level keys, `where` and
+// `options.where` are ANDed — no source ever replaces another
 add('filter from options.where', { options: { where: { a: 1 } } }, 'SELECT * FROM `t` WHERE `a` = ?', [ 1 ]);
 add('filter from where', { where: { a: 1 } }, 'SELECT * FROM `t` WHERE `a` = ?', [ 1 ]);
-add('options.where wins over where', { where: { a: 1 }, options: { where: { b: 2 } } },
-  'SELECT * FROM `t` WHERE `b` = ?', [ 2 ]);
+add('where AND options.where', { where: { a: 1 }, options: { where: { b: 2 } } },
+  'SELECT * FROM `t` WHERE ((`a` = ?) AND (`b` = ?))', [ 1, 2 ]);
+add('top-level keys survive a where key', { tenant_id: 42, where: { id: { $gt: 0 } } },
+  'SELECT * FROM `t` WHERE ((`tenant_id` = ?) AND (`id` > ?))', [ 42, 0 ]);
+add('top-level keys survive options.where', { tenant_id: 42, options: { where: { x: 1 } } },
+  'SELECT * FROM `t` WHERE ((`tenant_id` = ?) AND (`x` = ?))', [ 42, 1 ]);
+add('all three filter sources', { tenant_id: 42, where: { a: 1 }, options: { where: { b: 2 } } },
+  'SELECT * FROM `t` WHERE ((`tenant_id` = ?) AND (`a` = ?) AND (`b` = ?))', [ 42, 1, 2 ]);
+add('empty where does not erase top-level keys', { tenant_id: 42, where: {} },
+  'SELECT * FROM `t` WHERE `tenant_id` = ?', [ 42 ]);
+cases.push({ name: 'scalar where rejected', fn: 'find', table: 't', params: { tenant_id: 42, where: 0 }, error: 'INVALID_VALUE' });
+cases.push({ name: 'array options.where rejected', fn: 'find', table: 't', params: { options: { where: [ { a: 1 } ] } }, error: 'INVALID_VALUE' });
 add('top-level keys as filter', { a: 1, limit: 5 }, 'SELECT * FROM `t` WHERE `a` = ? LIMIT 5', [ 1 ]);
 add('reserved keys not treated as filter', { limit: 5, page: 2, sort: { a: 1 } },
   'SELECT * FROM `t` ORDER BY `a` ASC LIMIT 5 OFFSET 5');

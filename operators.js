@@ -244,6 +244,7 @@ function analyzeLiteralPattern(pattern) {
 }
 
 const JSON_TYPE_MAP = {
+  __proto__: null,
   string: [ 'STRING' ],
   double: [ 'DOUBLE' ],
   int: [ 'INTEGER' ],

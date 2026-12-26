@@ -48,6 +48,14 @@ invalid('$gt object value', { a: { $gt: { b: 1 } } });
 invalid('$lt array value', { a: { $lt: [ 1 ] } });
 invalid('mixed $op and field keys', { a: { $gt: 1, b: 2 } });
 
+// names that exist on Object.prototype are not operators, directions or types
+cases.push({ name: 'sort direction "constructor"', fn: 'find', table: 't', params: { sort: { a: 'constructor' } }, error: 'INVALID_VALUE' });
+cases.push({ name: 'sort direction object', fn: 'find', table: 't', params: { sort: { a: {} } }, error: 'INVALID_VALUE' });
+bad('$type "constructor"', { a: { $type: 'constructor' } });
+cases.push({ name: 'dialect "constructor"', fn: 'find', table: 't', params: {}, opts: { dialect: 'constructor' }, error: 'INVALID_VALUE' });
+cases.push({ name: 'toSql type "constructor"', fn: 'toSql', request: { type: 'constructor', table: 't' }, error: 'INVALID_VALUE' });
+cases.push({ name: 'limit out of range', fn: 'find', table: 't', params: { limit: '9'.repeat(30) }, error: 'INVALID_VALUE' });
+
 // toSql router
 cases.push({ name: 'toSql unknown type', fn: 'toSql', request: { type: 'merge', table: 't' }, error: 'INVALID_VALUE' });
 cases.push({ name: 'toSql missing table', fn: 'toSql', request: { type: 'find' }, error: 'INVALID_VALUE' });

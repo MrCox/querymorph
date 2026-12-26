@@ -108,6 +108,8 @@ add('deleteOne: LIMIT 1', 'deleteOne', { filter: { id: 7 } },
   'DELETE FROM `t` WHERE `id` = ? LIMIT 1', [ 7 ]);
 bad('deleteMany: empty filter refused', 'deleteMany', { filter: {} }, 'INVALID_VALUE');
 bad('deleteMany: missing filter refused', 'deleteMany', {}, 'INVALID_VALUE');
+bad('deleteMany: vacuous filter refused', 'deleteMany', { filter: { a: { $nin: [] } } }, 'INVALID_VALUE');
+bad('updateMany: vacuous filter refused', 'updateMany', { filter: { $or: [ {} ] }, update: { $set: { a: 1 } } }, 'INVALID_VALUE');
 
 // ============================================================
 // upsert / aggregate

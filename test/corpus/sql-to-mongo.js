@@ -288,6 +288,32 @@ bad('multiple statements rejected', 'SELECT 1 FROM t; SELECT 2 FROM t');
 bad('unknown function in where rejected', 'SELECT * FROM t WHERE SOUNDEX(a) = SOUNDEX(b)');
 bad('DELETE LIMIT 3 rejected', 'DELETE FROM t WHERE a = 1 LIMIT 3');
 bad('garbage rejected', 'THIS IS NOT SQL');
+
+// a quoted identifier must never become a mongo operator key
+bad('$where column rejected', "SELECT * FROM users WHERE `$where` = 'sleep(100000)'");
+bad('$where column rejected inside AND', "SELECT * FROM users WHERE tenant = 1 AND `$where` = 'this.a'");
+bad('$-column in projection rejected', 'SELECT `$x` FROM t');
+bad('$-column in ORDER BY rejected', 'SELECT * FROM t ORDER BY `$natural`');
+bad('$-segment in JSON path rejected', "SELECT * FROM t WHERE meta->>'$.$where' = 1");
+bad('$-alias rejected', 'SELECT a + 1 AS `$out` FROM t');
+bad('$-alias on aggregate rejected', 'SELECT SUM(a) AS `$sum` FROM t GROUP BY b');
+bad('_id alias on aggregate rejected', 'SELECT SUM(a) AS _id FROM t GROUP BY b');
+bad('$-column in INSERT rejected', 'INSERT INTO t (`$set`) VALUES (1)');
+bad('$-column in UPDATE SET rejected', 'UPDATE users SET `$rename` = 1 WHERE id = 1');
+bad('$-join alias rejected', 'SELECT u.id FROM users u JOIN s `$x` ON `$x`.uid = u.id');
+bad('__proto__ column rejected', 'SELECT `__proto__` FROM users');
+cases.push({
+  name: '$expr column with bound object rejected', fn: 'toMongo',
+  sql: 'SELECT * FROM users WHERE `$expr` = ?', values: [ { $function: { body: 'function(){return true}', args: [], lang: 'js' } } ],
+  error: 'UNSUPPORTED_SQL'
+});
+// a bound value must never become an operator object
+cases.push({ name: 'bound operator object rejected', fn: 'toMongo', sql: 'SELECT * FROM users WHERE password = ?', values: [ { $ne: null } ], error: 'INVALID_VALUE' });
+cases.push({ name: 'bound nested operator object rejected', fn: 'toMongo', sql: 'SELECT * FROM users WHERE a IN (?, ?)', values: [ 1, [ { b: { $gt: 0 } } ] ], error: 'INVALID_VALUE' });
+add('bound plain object still allowed', 'SELECT * FROM t WHERE a = ?',
+  { method: 'find', collection: 't', filter: { a: { b: 1 } } }, [ { b: 1 } ]);
+add('$ inside a name is still a field', 'SELECT * FROM t WHERE `a$b` = 1',
+  { method: 'find', collection: 't', filter: { a$b: 1 } });
 bad('COUNT DISTINCT rejected', 'SELECT COUNT(DISTINCT a) AS n FROM t GROUP BY b');
 
 module.exports = cases;
